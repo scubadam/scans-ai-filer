@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/logo.png" width="260" alt="SCANS AI FILER — Privacy-First Document Archivist">
+</p>
+
 # Scans AI Filer (`scans-ai-filer`)
 
 A privacy-first, single-binary Go document archivist that OCRs, classifies, renames, encrypts, and files scanned documents from an inbox into your own clean folder hierarchy (`Category/Org/Year`) — with **no database lock-in**.
