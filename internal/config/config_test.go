@@ -67,3 +67,32 @@ func TestLoadNotifyConfig(t *testing.T) {
 		t.Errorf("unexpected ntfy topics: %q / %q", cfg.NtfyTopic, cfg.NtfyErrorTopic)
 	}
 }
+
+func TestLoadFilenamePersonMode(t *testing.T) {
+	t.Setenv("STORAGE_PROVIDER", "local")
+	t.Setenv("LOCAL_ROOT_PATH", "/tmp/scans")
+	t.Setenv("AI_PROVIDER", "ollama")
+	t.Setenv("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+
+	cfg, err := Load(false)
+	if err != nil {
+		t.Fatalf("Load default failed: %v", err)
+	}
+	if cfg.FilenamePersonMode != "none" {
+		t.Errorf("expected default FilenamePersonMode=none, got %q", cfg.FilenamePersonMode)
+	}
+
+	t.Setenv("FILENAME_PERSON_MODE", "INITIAL_SURNAME")
+	cfg, err = Load(false)
+	if err != nil {
+		t.Fatalf("Load initial_surname failed: %v", err)
+	}
+	if cfg.FilenamePersonMode != "initial_surname" {
+		t.Errorf("expected FilenamePersonMode=initial_surname, got %q", cfg.FilenamePersonMode)
+	}
+
+	t.Setenv("FILENAME_PERSON_MODE", "invalid_mode")
+	if _, err := Load(false); err == nil {
+		t.Errorf("expected error for invalid FILENAME_PERSON_MODE")
+	}
+}

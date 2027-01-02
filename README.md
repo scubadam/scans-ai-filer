@@ -177,6 +177,7 @@ Run maintenance utilities against an existing archive (either locally or via `ku
 | `OCR_EMBED_PDF` | `false` | Embed full-document invisible searchable OCR text layer into PDFs before filing/encryption |
 | `PDF_PASSWORD` | *(empty)* | Optional AES-256 PDF user password (purges plaintext originals/revisions) |
 | `PDF_OWNER_PASSWORD` | *(defaults to `PDF_PASSWORD`)* | Optional AES-256 PDF owner password |
+| `FILENAME_PERSON_MODE` | `none` | Optional recipient/subject disambiguation appended to filenames (`none`, `initials`, `first_name`, `initial_surname` e.g. `J Smith`, `full_name`). Folder paths and `taxonomy.db` examples remain person-free. |
 
 ### Daemon, Vector Taxonomy, Web UI & Logging
 | Environment Variable | Default | Description |

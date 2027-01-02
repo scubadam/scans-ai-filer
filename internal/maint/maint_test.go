@@ -219,3 +219,26 @@ func TestMultiCategoryOrgDisambiguation(t *testing.T) {
 		t.Fatalf("expected Housing rule for home insurance doc, got: %+v (ok=%v)", matched, ok)
 	}
 }
+
+type capturePromptCompleter struct {
+	prompt string
+	resp   string
+}
+
+func (c *capturePromptCompleter) CompleteJSON(_ context.Context, prompt string) (string, error) {
+	c.prompt = prompt
+	return c.resp, nil
+}
+
+func TestAuditFilenamesForPIIPersonMode(t *testing.T) {
+	docs := []taxonomy.FiledDocument{
+		{ID: "d1", Name: "2027-01-01 - Barchester - Invoice - Monthly Care Fee Invoice - A Morris.pdf"},
+	}
+	cap := &capturePromptCompleter{resp: `{"renames":[]}`}
+	if _, err := auditFilenamesForPII(context.Background(), docs, taxonomy.PersonModeInitialSurname, cap); err != nil {
+		t.Fatalf("auditFilenamesForPII failed: %v", err)
+	}
+	if !strings.Contains(cap.prompt, `first-initial + surname`) || !strings.Contains(cap.prompt, `"J Smith"`) {
+		t.Errorf("expected initial_surname allowance in audit prompt, got: %s", cap.prompt)
+	}
+}

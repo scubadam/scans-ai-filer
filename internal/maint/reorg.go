@@ -40,10 +40,11 @@ type ReorgResult struct {
 
 // ReorgOptions configures ReorgStorage.
 type ReorgOptions struct {
-	DryRun            bool
-	SanitizeFilenames bool
-	PruneEmpty        bool
-	Limit             int
+	DryRun             bool
+	SanitizeFilenames  bool
+	FilenamePersonMode string
+	PruneEmpty         bool
+	Limit              int
 }
 
 var yearInPathRe = regexp.MustCompile(`\b(19\d{2}|20\d{2})\b`)
@@ -77,7 +78,7 @@ func ReorgStorage(ctx context.Context, baseStore storage.Provider, maintStore st
 		reason  string
 	})
 	if opts.SanitizeFilenames && completer != nil && len(docs) > 0 {
-		renames, err := auditFilenamesForPII(ctx, docs, completer)
+		renames, err := auditFilenamesForPII(ctx, docs, opts.FilenamePersonMode, completer)
 		if err != nil {
 			logger.Warn("filename PII audit failed; proceeding with folder reorg only", "err", err)
 		} else {
@@ -379,13 +380,31 @@ type filenameAuditItem struct {
 	Reason  string `json:"reason"`
 }
 
-func auditFilenamesForPII(ctx context.Context, docs []taxonomy.FiledDocument, completer ai.TextCompleter) ([]filenameAuditItem, error) {
+func auditFilenamesForPII(ctx context.Context, docs []taxonomy.FiledDocument, personMode string, completer ai.TextCompleter) ([]filenameAuditItem, error) {
 	var sb strings.Builder
 	for _, d := range docs {
 		fmt.Fprintf(&sb, "- id=%q name=%q\n", d.ID, d.Name)
 	}
-	prompt := fmt.Sprintf(`Review these document filenames and flag ONLY filenames that contain sensitive personal PII (e.g., personal full names like "John Smith", account/policy/NI/NHS/passport numbers, street addresses, dates of birth, or specific medical diagnoses).
-Do NOT flag organization names, company names, hospital names, council names, or generic document types.
+	normMode, _ := taxonomy.NormalizePersonMode(personMode)
+	var ruleText string
+	switch normMode {
+	case taxonomy.PersonModeInitialSurname:
+		ruleText = `Review these document filenames and flag ONLY filenames that contain sensitive personal PII (e.g., full personal names like "John Smith", account/policy/NI/NHS/passport numbers, street addresses, dates of birth, or specific medical diagnoses).
+Do NOT flag organization names, company names, hospital names, council names, generic document types, or short first-initial + surname labels (e.g., "J Smith", "D & S Morris").`
+	case taxonomy.PersonModeInitials:
+		ruleText = `Review these document filenames and flag ONLY filenames that contain sensitive personal PII (e.g., full personal names like "John Smith", account/policy/NI/NHS/passport numbers, street addresses, dates of birth, or specific medical diagnoses).
+Do NOT flag organization names, company names, hospital names, council names, generic document types, or 2-letter initials (e.g., "JS", "DM & SM").`
+	case taxonomy.PersonModeFirstName:
+		ruleText = `Review these document filenames and flag ONLY filenames that contain sensitive personal PII (e.g., full personal names like "John Smith", account/policy/NI/NHS/passport numbers, street addresses, dates of birth, or specific medical diagnoses).
+Do NOT flag organization names, company names, hospital names, council names, generic document types, or single first-name labels (e.g., "John", "John & Jane").`
+	case taxonomy.PersonModeFullName:
+		ruleText = `Review these document filenames and flag ONLY filenames that contain sensitive personal PII identifiers (e.g., account/policy/NI/NHS/passport numbers, street addresses, dates of birth, or specific medical diagnoses).
+Do NOT flag organization names, company names, hospital names, council names, generic document types, or personal recipient names.`
+	default:
+		ruleText = `Review these document filenames and flag ONLY filenames that contain sensitive personal PII (e.g., personal full names like "John Smith", account/policy/NI/NHS/passport numbers, street addresses, dates of birth, or specific medical diagnoses).
+Do NOT flag organization names, company names, hospital names, council names, or generic document types.`
+	}
+	prompt := fmt.Sprintf(`%s
 
 FILENAMES:
 %s
@@ -396,7 +415,7 @@ Return ONLY valid JSON:
   "renames": [
     {"id": "...", "new_name": "YYYY-MM-DD - Org - Type - Generic Summary.pdf", "reason": "Removed personal name"}
   ]
-}`, sb.String())
+}`, ruleText, sb.String())
 
 	raw, err := completer.CompleteJSON(ctx, prompt)
 	if err != nil {

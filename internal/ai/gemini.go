@@ -164,6 +164,23 @@ func (g *GeminiProvider) AnalyzeDocument(ctx context.Context, input DocumentInpu
 		}
 	}
 
+	schemaProps := map[string]any{
+		"document_date":         map[string]string{"type": "STRING"},
+		"organization":          map[string]string{"type": "STRING"},
+		"document_type":         map[string]string{"type": "STRING"},
+		"category":              map[string]string{"type": "STRING"},
+		"subcategory":           map[string]string{"type": "STRING"},
+		"summary":               map[string]string{"type": "STRING"},
+		"suggested_filename":    map[string]string{"type": "STRING"},
+		"suggested_folder_path": map[string]string{"type": "STRING"},
+		"is_taxonomy_match":     map[string]string{"type": "BOOLEAN"},
+		"confidence":            map[string]string{"type": "NUMBER"},
+		"confidence_reason":     map[string]string{"type": "STRING"},
+	}
+	if taxonomy.PersonModeEnabled(input.PersonNameMode) {
+		schemaProps["recipient"] = map[string]string{"type": "STRING"}
+	}
+
 	payload := map[string]any{
 		"contents": []map[string]any{
 			{
@@ -173,20 +190,8 @@ func (g *GeminiProvider) AnalyzeDocument(ctx context.Context, input DocumentInpu
 		"generationConfig": map[string]any{
 			"response_mime_type": "application/json",
 			"response_schema": map[string]any{
-				"type": "OBJECT",
-				"properties": map[string]any{
-					"document_date":         map[string]string{"type": "STRING"},
-					"organization":          map[string]string{"type": "STRING"},
-					"document_type":         map[string]string{"type": "STRING"},
-					"category":              map[string]string{"type": "STRING"},
-					"subcategory":           map[string]string{"type": "STRING"},
-					"summary":               map[string]string{"type": "STRING"},
-					"suggested_filename":    map[string]string{"type": "STRING"},
-					"suggested_folder_path": map[string]string{"type": "STRING"},
-					"is_taxonomy_match":     map[string]string{"type": "BOOLEAN"},
-					"confidence":            map[string]string{"type": "NUMBER"},
-					"confidence_reason":     map[string]string{"type": "STRING"},
-				},
+				"type":       "OBJECT",
+				"properties": schemaProps,
 				"required": []string{
 					"document_date", "organization", "document_type",
 					"category", "summary", "suggested_filename",

@@ -42,6 +42,9 @@ config:
   ocrHybridRemote: false
   # Embed invisible searchable OCR text layer across all pages of scanned PDFs before encryption
   ocrEmbedPdf: false
+  # Optional person disambiguation appended to filenames (never stored in taxonomy DB):
+  # none | initials | first_name | initial_surname | full_name
+  filenamePersonMode: "none"
   # Optional pure-Go SQLite + vector search taxonomy store (set persistence.enabled=true to persist)
   taxonomyDbPath: ""
   embeddingProvider: "auto" # auto | ollama | gemini | none

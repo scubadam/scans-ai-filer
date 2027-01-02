@@ -238,3 +238,42 @@ func TestOllamaHybridOCRPlusVisualGlance(t *testing.T) {
 		t.Errorf("unexpected metadata: %+v", meta)
 	}
 }
+
+func TestOllamaRecipientPromptWhenEnabled(t *testing.T) {
+	var classifyPrompt string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		msgs := req["messages"].([]any)
+		content := msgs[0].(map[string]any)["content"].([]any)
+		for _, part := range content {
+			pm := part.(map[string]any)
+			if pm["type"] == "text" {
+				classifyPrompt += pm["text"].(string)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"document_date\":\"2027-01-01\",\"organization\":\"Local Clinic\",\"document_type\":\"Letter\",\"category\":\"Healthcare\",\"subcategory\":\"Records\",\"summary\":\"Appointment Letter\",\"recipient\":\"Bob Smith\",\"suggested_filename\":\"2027-01-01 - Local Clinic - Letter - Appointment Letter.pdf\",\"suggested_folder_path\":\"Healthcare/Records/Local Clinic/2027\",\"is_taxonomy_match\":false}"}}]}`))
+	}))
+	defer srv.Close()
+
+	provider := NewOllamaOpenAIProvider(srv.URL, "", "qwen2.5vl:3b", 10*time.Second, nil)
+	provider.VisualGlanceDim = 0
+	meta, err := provider.AnalyzeDocument(context.Background(), DocumentInput{
+		Bytes:            []byte("Addressed to Bob Smith at Local Clinic"),
+		MimeType:         "text/plain",
+		OriginalFilename: "letter.txt",
+		FallbackExt:      ".txt",
+		FallbackDate:     "2027-01-02",
+		PersonNameMode:   "initial_surname",
+	})
+	if err != nil {
+		t.Fatalf("AnalyzeDocument failed: %v", err)
+	}
+	if meta.Recipient != "Bob Smith" {
+		t.Errorf("expected recipient Bob Smith, got %q", meta.Recipient)
+	}
+	if !strings.Contains(classifyPrompt, `"recipient": ""`) || !strings.Contains(classifyPrompt, "12. recipient:") {
+		t.Errorf("expected recipient field and instruction in ollama stage 2 prompt")
+	}
+}

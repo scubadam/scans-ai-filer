@@ -123,6 +123,10 @@ containers:
       - name: OCR_EMBED_PDF
         value: {{ .Values.config.ocrEmbedPdf | quote }}
       {{- end }}
+      {{- if .Values.config.filenamePersonMode }}
+      - name: FILENAME_PERSON_MODE
+        value: {{ .Values.config.filenamePersonMode | quote }}
+      {{- end }}
       {{- if .Values.config.taxonomyDbPath }}
       - name: TAXONOMY_DB_PATH
         value: {{ .Values.config.taxonomyDbPath | quote }}

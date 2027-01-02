@@ -40,6 +40,7 @@ const pageExtractionPrompt = `Read this scanned document page carefully and extr
 - Sender / Organization / Hospital / Company / Government body (exact letterhead name).
 - Document type (e.g. Appointment Letter, Bank Statement, Invoice, Policy Schedule, Tax Notice, Passport Bio Page).
 - Key headings, subject, and a concise factual summary of what the document actually is.
+- Recipient / addressee / subject person name (ONLY if a specific individual is named; omit street address, DOB, and ID numbers).
 Do not invent information or speculate (e.g. do not call a plain passport scan a "renewal" unless the page explicitly says renewal). Keep the response concise and structured.`
 
 // OllamaOpenAIProvider implements Provider for local Ollama or any OpenAI-compatible
@@ -144,6 +145,10 @@ func (o *OllamaOpenAIProvider) AnalyzeDocument(ctx context.Context, input Docume
 		}
 	}
 
+	recipientJSONLine := ""
+	if taxonomy.PersonModeEnabled(input.PersonNameMode) {
+		recipientJSONLine = "\n  \"recipient\": \"\","
+	}
 	classifyPrompt := BuildClassificationPrompt(input) + `
 
 EXTRACTED DOCUMENT CONTENT:
@@ -156,7 +161,7 @@ IMPORTANT: Return ONLY a single valid JSON object (no markdown fences, no commen
   "document_type": "Document Type",
   "category": "Category",
   "subcategory": "Subcategory",
-  "summary": "2 to 5 word generic PII-free summary",
+  "summary": "2 to 5 word generic PII-free summary",` + recipientJSONLine + `
   "suggested_filename": "YYYY-MM-DD - Organization - Document Type - Summary.pdf",
   "suggested_folder_path": "Category/Organization/YYYY",
   "is_taxonomy_match": false,

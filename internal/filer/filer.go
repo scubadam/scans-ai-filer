@@ -30,10 +30,11 @@ type Options struct {
 	BatchSize        int
 	PauseDuration    time.Duration
 	DryRun           bool
-	PDFPassword      string
-	PDFOwnerPassword string
-	OCREmbedPDF      bool
-	Taxonomy         []taxonomy.Rule
+	PDFPassword        string
+	PDFOwnerPassword   string
+	OCREmbedPDF        bool
+	FilenamePersonMode string
+	Taxonomy           []taxonomy.Rule
 }
 
 // Result summarizes the outcome of a batch run.
@@ -179,6 +180,7 @@ func (f *Filer) processOne(ctx context.Context, item storage.InboxFile, opts Opt
 		FallbackExt:      fallbackExt,
 		FallbackDate:     fallbackDate,
 		Taxonomy:         opts.Taxonomy,
+		PersonNameMode:   opts.FilenamePersonMode,
 	})
 	if err != nil {
 		return notify.FiledItem{}, false, fmt.Errorf("AI analysis: %w", err)
@@ -214,6 +216,11 @@ func (f *Filer) processOne(ctx context.Context, item storage.InboxFile, opts Opt
 	docType := defaultString(analysis.DocumentType, "Document")
 	summary := strings.TrimSpace(analysis.Summary)
 
+	personLabel := taxonomy.FormatPersonName(analysis.Recipient, opts.FilenamePersonMode, organization)
+	if personLabel != "" {
+		cleanFilename = appendPersonToFilename(cleanFilename, analysis.Recipient, personLabel, fallbackExt)
+	}
+
 	confidence := analysis.Confidence
 	if confidence <= 0 || confidence > 1 {
 		if analysis.IsTaxonomyMatch {
@@ -227,14 +234,18 @@ func (f *Filer) processOne(ctx context.Context, item storage.InboxFile, opts Opt
 	description, props := buildSanitizedMetadata(category, subcategory, organization, docType, docDate, summary, f.AI.Name(), analysis.IsTaxonomyMatch, encryptEnabled)
 	props["confidence"] = fmt.Sprintf("%.2f", confidence)
 
-	f.Logger.Info("classified document",
+	logAttrs := []any{
 		"taxonomy_match", analysis.IsTaxonomyMatch,
 		"confidence", fmt.Sprintf("%.2f", confidence),
 		"new_name", cleanFilename,
-		"target_dir", opts.ScansFolderName+"/"+targetFolderPath,
+		"target_dir", opts.ScansFolderName + "/" + targetFolderPath,
 		"summary", summary,
 		"encrypted", encryptEnabled,
-	)
+	}
+	if personLabel != "" {
+		logAttrs = append(logAttrs, "recipient", personLabel)
+	}
+	f.Logger.Info("classified document", logAttrs...)
 
 	if opts.DryRun {
 		f.Logger.Info("dry-run enabled; skipping storage mutation", "name", cleanFilename)
@@ -404,6 +415,38 @@ func buildSanitizedMetadata(category, subcategory, organization, docType, docDat
 		props["encrypted"] = "aes-256"
 	}
 	return description, props
+}
+
+func appendPersonToFilename(filename, rawRecipient, personLabel, fallbackExt string) string {
+	base, ext := taxonomy.SplitExt(filename)
+	if ext == "" {
+		ext = fallbackExt
+	}
+	base = strings.TrimSpace(base)
+
+	if hasSuffixFold(base, " - "+personLabel) {
+		return taxonomy.SanitizeFilename(base+ext, fallbackExt)
+	}
+
+	candidates := []string{
+		taxonomy.CleanPersonRaw(rawRecipient),
+		taxonomy.FormatPersonName(rawRecipient, taxonomy.PersonModeFullName, ""),
+	}
+	for _, cand := range candidates {
+		if cand == "" {
+			continue
+		}
+		suffix := " - " + cand
+		if hasSuffixFold(base, suffix) {
+			base = strings.TrimSpace(base[:len(base)-len(suffix)])
+			break
+		}
+	}
+	return taxonomy.SanitizeFilename(base+" - "+personLabel+ext, fallbackExt)
+}
+
+func hasSuffixFold(s, suffix string) bool {
+	return len(s) >= len(suffix) && strings.EqualFold(s[len(s)-len(suffix):], suffix)
 }
 
 func defaultString(s, fallback string) string {

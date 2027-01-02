@@ -16,6 +16,7 @@ type DocumentInput struct {
 	FallbackDate     string
 	Taxonomy         []taxonomy.Rule
 	TaxonomyExamples []taxonomy.FilingExample
+	PersonNameMode   string
 }
 
 // FilingMetadata is the structured, PII-sanitized classification returned by an AI provider.
@@ -26,6 +27,7 @@ type FilingMetadata struct {
 	Category            string  `json:"category"`
 	Subcategory         string  `json:"subcategory"`
 	Summary             string  `json:"summary"`
+	Recipient           string  `json:"recipient,omitempty"`
 	SuggestedFilename   string  `json:"suggested_filename"`
 	SuggestedFolderPath string  `json:"suggested_folder_path"`
 	IsTaxonomyMatch     bool    `json:"is_taxonomy_match"`
@@ -51,6 +53,12 @@ func BuildClassificationPrompt(input DocumentInput) string {
 	if exText := taxonomy.FormatExamplesForPrompt(input.TaxonomyExamples); exText != "" {
 		taxonomyText += "\n\n" + exText
 	}
+	privacyNote := ""
+	recipientRule := ""
+	if taxonomy.PersonModeEnabled(input.PersonNameMode) {
+		privacyNote = "\n- Exception: the primary addressee/subject person's name MAY be returned ONLY in the dedicated \"recipient\" JSON field. Do NOT include personal names in \"summary\", \"suggested_filename\", or \"suggested_folder_path\" (the filer formats and appends recipient deterministically)."
+		recipientRule = "\n12. recipient: The primary individual this document is addressed to or about (e.g. addressee, patient, care-home resident, policyholder, employee, student), without honorific titles (e.g. \"John Smith\" or \"D & S Morris\"). Leave empty (\"\") for generic documents, receipts, \"The Occupier\", or company-only correspondence. NEVER put the sending organization or a letter signatory/staff member here."
+	}
 	return fmt.Sprintf(`You are an expert document archivist and personal filing assistant.
 Analyze this scanned document and extract structured, privacy-safe metadata for filing and categorization according to the provided TAXONOMY CATALOG.
 
@@ -60,7 +68,7 @@ PRIVACY & SANITIZATION RULES (CRITICAL):
 - The extracted metadata will be stored in plaintext file names, folder paths, and cloud drive search properties.
 - NEVER include sensitive PII or identifiers in summary, suggested_filename, or any output field.
 - Specifically EXCLUDE: account numbers, sort codes, IBANs, card numbers, policy/reference/claim numbers, tax/NI/SSN/NHS/passport IDs, monetary amounts or balances, street addresses, phone numbers, email addresses, dates of birth, or specific medical diagnoses/conditions.
-- Keep "summary" strictly generic and innocuous (2 to 5 words, e.g. "Annual Policy Renewal", "Monthly Statement", "Service Invoice", "Appointment Letter").
+- Keep "summary" strictly generic and innocuous (2 to 5 words, e.g. "Annual Policy Renewal", "Monthly Statement", "Service Invoice", "Appointment Letter").%s
 
 TAXONOMY MATCHING INSTRUCTIONS:
 1. Examine the document to identify the issuer, sender, subject matter, and keywords.
@@ -88,6 +96,6 @@ Determine:
 8. suggested_folder_path: Target directory path derived from the matched template or fallback rule.
 9. is_taxonomy_match: Boolean indicating whether an existing taxonomy entry was matched.
 10. confidence: Number between 0.0 and 1.0 reflecting your certainty in the category, organization, and folder choice (0.90-1.00 = clear letterhead + taxonomy match; 0.70-0.89 = clear document, novel org; 0.00-0.69 = sparse/ambiguous evidence or uncertain guess).
-11. confidence_reason: Brief 3 to 10 word PII-free explanation of your confidence score (e.g. "Exact letterhead matched taxonomy rule" or "Sparse deposit slip from unknown organization").
-`, taxonomyText, input.FallbackDate, input.FallbackExt)
+11. confidence_reason: Brief 3 to 10 word PII-free explanation of your confidence score (e.g. "Exact letterhead matched taxonomy rule" or "Sparse deposit slip from unknown organization").%s
+`, taxonomyText, privacyNote, input.FallbackDate, input.FallbackExt, recipientRule)
 }

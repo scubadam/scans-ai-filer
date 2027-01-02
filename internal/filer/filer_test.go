@@ -124,3 +124,128 @@ func TestNormalizeDateAndSanitizeFolderPath(t *testing.T) {
 		t.Errorf("expected empty path -> Unsorted, got %q", got)
 	}
 }
+
+type recipientMockAI struct {
+	metas []*ai.FilingMetadata
+	idx   int
+}
+
+func (m *recipientMockAI) Name() string { return "mock-recipient-ai" }
+func (m *recipientMockAI) AnalyzeDocument(_ context.Context, _ ai.DocumentInput) (*ai.FilingMetadata, error) {
+	meta := m.metas[m.idx]
+	m.idx++
+	return meta, nil
+}
+
+type capturingStorage struct {
+	mockStorage
+	names []string
+	descs []string
+}
+
+func (c *capturingStorage) FileDocument(_ context.Context, _, _ string, meta storage.FileMetadata) error {
+	c.filedCalls++
+	c.lastMeta = meta
+	c.names = append(c.names, meta.NewName)
+	c.descs = append(c.descs, meta.Description)
+	return nil
+}
+
+func TestFilerPersonDisambiguationAndPrivacy(t *testing.T) {
+	store := &capturingStorage{
+		mockStorage: mockStorage{
+			files: []storage.InboxFile{
+				{ID: "f1", Name: "scan1.pdf", MimeType: "application/pdf", Size: 100, CreatedTime: time.Now()},
+				{ID: "f2", Name: "scan2.pdf", MimeType: "application/pdf", Size: 100, CreatedTime: time.Now()},
+			},
+		},
+	}
+	aiMock := &recipientMockAI{
+		metas: []*ai.FilingMetadata{
+			{
+				DocumentDate:        "2027-01-01",
+				Organization:        "Barchester Healthcare Homes Limited",
+				DocumentType:        "Invoice",
+				Category:            "Healthcare",
+				Subcategory:         "Residential Care",
+				Summary:             "Monthly Care Fee Invoice",
+				Recipient:           "Alice Morris",
+				SuggestedFilename:   "2027-01-01 - Barchester Healthcare Homes Limited - Invoice - Monthly Care Fee Invoice.pdf",
+				SuggestedFolderPath: "Healthcare/Residential Care/Barchester Healthcare Homes Limited/2027",
+				IsTaxonomyMatch:     true,
+			},
+			{
+				DocumentDate:        "2027-01-01",
+				Organization:        "Barchester Healthcare Homes Limited",
+				DocumentType:        "Invoice",
+				Category:            "Healthcare",
+				Subcategory:         "Residential Care",
+				Summary:             "Monthly Care Fee Invoice",
+				Recipient:           "Bob Morris",
+				// Simulate AI accidentally embedding full name at end of suggested filename
+				SuggestedFilename:   "2027-01-01 - Barchester Healthcare Homes Limited - Invoice - Monthly Care Fee Invoice - Bob Morris.pdf",
+				SuggestedFolderPath: "Healthcare/Residential Care/Barchester Healthcare Homes Limited/2027",
+				IsTaxonomyMatch:     true,
+			},
+		},
+	}
+
+	f := &Filer{Storage: store, AI: aiMock}
+	res, err := f.Run(context.Background(), Options{
+		ScansFolderName:    "Scans",
+		BatchSize:          5,
+		FilenamePersonMode: "initial_surname",
+	})
+	if err != nil {
+		t.Fatalf("Run failed: %v", err)
+	}
+	if res.Succeeded != 2 || len(store.names) != 2 {
+		t.Fatalf("expected 2 filed docs, got res=%+v names=%v", res, store.names)
+	}
+	want0 := "2027-01-01 - Barchester Healthcare Homes Limited - Invoice - Monthly Care Fee Invoice - A Morris.pdf"
+	want1 := "2027-01-01 - Barchester Healthcare Homes Limited - Invoice - Monthly Care Fee Invoice - B Morris.pdf"
+	if store.names[0] != want0 {
+		t.Errorf("doc 0 name = %q, want %q", store.names[0], want0)
+	}
+	if store.names[1] != want1 {
+		t.Errorf("doc 1 name = %q, want %q", store.names[1], want1)
+	}
+	for i, desc := range store.descs {
+		if strings.Contains(desc, "Morris") || strings.Contains(desc, "Alice") || strings.Contains(desc, "Bob") {
+			t.Errorf("doc %d description leaked personal name: %s", i, desc)
+		}
+	}
+
+	// With mode "none", recipient must be ignored
+	storeNone := &capturingStorage{
+		mockStorage: mockStorage{
+			files: []storage.InboxFile{
+				{ID: "f3", Name: "scan3.pdf", MimeType: "application/pdf", Size: 100, CreatedTime: time.Now()},
+			},
+		},
+	}
+	aiNone := &recipientMockAI{
+		metas: []*ai.FilingMetadata{
+			{
+				DocumentDate:        "2027-01-01",
+				Organization:        "Barchester Healthcare Homes Limited",
+				DocumentType:        "Invoice",
+				Category:            "Healthcare",
+				Subcategory:         "Residential Care",
+				Summary:             "Monthly Care Fee Invoice",
+				Recipient:           "Alice Morris",
+				SuggestedFilename:   "2027-01-01 - Barchester Healthcare Homes Limited - Invoice - Monthly Care Fee Invoice.pdf",
+				SuggestedFolderPath: "Healthcare/Residential Care/Barchester Healthcare Homes Limited/2027",
+				IsTaxonomyMatch:     true,
+			},
+		},
+	}
+	fNone := &Filer{Storage: storeNone, AI: aiNone}
+	if _, err := fNone.Run(context.Background(), Options{ScansFolderName: "Scans", BatchSize: 5, FilenamePersonMode: "none"}); err != nil {
+		t.Fatalf("Run(none) failed: %v", err)
+	}
+	wantNone := "2027-01-01 - Barchester Healthcare Homes Limited - Invoice - Monthly Care Fee Invoice.pdf"
+	if storeNone.names[0] != wantNone {
+		t.Errorf("mode none name = %q, want %q", storeNone.names[0], wantNone)
+	}
+}

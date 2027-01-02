@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"github.com/scubadam/scans-ai-filer/internal/taxonomy"
 )
 
 // InboxRoute maps a storage inbox folder name to a specific AI provider (e.g. "Inbox:gemini", "Inbox-Local:ollama").
@@ -63,6 +64,9 @@ type Config struct {
 	// Optional AES-256 PDF password encryption before filing
 	PDFPassword      string
 	PDFOwnerPassword string
+
+	// Optional recipient/subject person disambiguation appended to filenames (never stored in taxonomy DB)
+	FilenamePersonMode string
 
 	// Notification configuration (multi-target fan-out with per-channel success/error filtering)
 	NotifyOnSuccess   bool
@@ -240,6 +244,11 @@ func Load(dryRunFlag bool) (*Config, error) {
 		routes = []InboxRoute{{InboxFolder: inboxFolder, AIProvider: aiProvider}}
 	}
 
+	filenamePersonMode, err := taxonomy.NormalizePersonMode(os.Getenv("FILENAME_PERSON_MODE"))
+	if err != nil {
+		return nil, err
+	}
+
 	ollamaBaseURL := envOrDefault("OLLAMA_BASE_URL", envOrDefault("OPENAI_BASE_URL", "http://ollama-service.default.svc.cluster.local:11434/v1"))
 	ollamaModel := envOrDefault("OLLAMA_MODEL", envOrDefault("OPENAI_MODEL", "qwen2.5vl:3b"))
 	ollamaTextModel := strings.TrimSpace(os.Getenv("OLLAMA_TEXT_MODEL"))
@@ -284,6 +293,7 @@ func Load(dryRunFlag bool) (*Config, error) {
 		DryRun:                dryRun,
 		PDFPassword:           strings.TrimSpace(os.Getenv("PDF_PASSWORD")),
 		PDFOwnerPassword:      strings.TrimSpace(os.Getenv("PDF_OWNER_PASSWORD")),
+		FilenamePersonMode:    filenamePersonMode,
 		NotifyOnSuccess:       notifyOnSuccess,
 		NotifyOnError:         notifyOnError,
 		WebhookURL:            webhookURL,
@@ -345,6 +355,9 @@ func (c *Config) Validate() error {
 	}
 	if c.NtfyURL != "" && c.NtfyTopic == "" && c.NtfyErrorTopic == "" {
 		return fmt.Errorf("ntfy notifications require NTFY_TOPIC (or NTFY_ERROR_TOPIC) when NTFY_URL is set")
+	}
+	if _, err := taxonomy.NormalizePersonMode(c.FilenamePersonMode); err != nil {
+		return err
 	}
 	return nil
 }

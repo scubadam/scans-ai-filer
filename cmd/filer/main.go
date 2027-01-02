@@ -311,10 +311,11 @@ func main() {
 			}
 		}
 		res, err := maint.ReorgStorage(ctx, store, maintStore, taxStore, completer, maint.ReorgOptions{
-			DryRun:            cfg.DryRun,
-			SanitizeFilenames: *sanitizeNamesFlag,
-			PruneEmpty:        true,
-			Limit:             *limitFlag,
+			DryRun:             cfg.DryRun,
+			SanitizeFilenames:  *sanitizeNamesFlag,
+			FilenamePersonMode: cfg.FilenamePersonMode,
+			PruneEmpty:         true,
+			Limit:              *limitFlag,
 		}, logger)
 		if err != nil {
 			logger.Error("storage reorg failed", "err", err)
@@ -402,14 +403,15 @@ func main() {
 			}
 
 			_, err = f.Run(ctx, filer.Options{
-				ScansFolderName:  cfg.ScansFolderName,
-				BatchSize:        cfg.BatchSize,
-				PauseDuration:    time.Duration(cfg.PauseSeconds) * time.Second,
-				DryRun:           cfg.DryRun,
-				PDFPassword:      cfg.PDFPassword,
-				PDFOwnerPassword: cfg.PDFOwnerPassword,
-				OCREmbedPDF:      cfg.OCREmbedPDF,
-				Taxonomy:         curRules,
+				ScansFolderName:    cfg.ScansFolderName,
+				BatchSize:          cfg.BatchSize,
+				PauseDuration:      time.Duration(cfg.PauseSeconds) * time.Second,
+				DryRun:             cfg.DryRun,
+				PDFPassword:        cfg.PDFPassword,
+				PDFOwnerPassword:   cfg.PDFOwnerPassword,
+				OCREmbedPDF:        cfg.OCREmbedPDF,
+				FilenamePersonMode: cfg.FilenamePersonMode,
+				Taxonomy:           curRules,
 			})
 			if err != nil {
 				// If a secondary inbox folder simply hasn't been created yet in a multi-route setup, warn rather than aborting other routes
@@ -479,15 +481,17 @@ func main() {
 						}
 					}
 					return maint.ReorgStorage(reqCtx, st, mStore, taxStore, completer, maint.ReorgOptions{
-						DryRun:            dryRun,
-						SanitizeFilenames: sanitizeNames,
-						PruneEmpty:        true,
+						DryRun:             dryRun,
+						SanitizeFilenames:  sanitizeNames,
+						FilenamePersonMode: cfg.FilenamePersonMode,
+						PruneEmpty:         true,
 					}, logger)
 				},
 				ConfigInfo: map[string]any{
-					"storage":  cfg.StorageProvider,
-					"routes":   cfg.InboxRoutes,
-					"poll_sec": cfg.PollIntervalSeconds,
+					"storage":              cfg.StorageProvider,
+					"routes":               cfg.InboxRoutes,
+					"poll_sec":             cfg.PollIntervalSeconds,
+					"filename_person_mode": cfg.FilenamePersonMode,
 				},
 			},
 		}
